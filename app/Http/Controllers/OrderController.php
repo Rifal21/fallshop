@@ -48,11 +48,12 @@ class OrderController extends Controller
             if ($product->stock < $item['quantity']) {
                 return back()->with('error', 'Stok produk ' . $product->name . ' tidak mencukupi.');
             }
+            $totalAmount += $product->price * $item['quantity'];
             $product->stock -= $item['quantity'];
             $product->save();
-            $totalAmount += $product->price * $item['quantity'];
         }
 
+        // dd($totalAmount);
         $invoiceNumber = 'INV-' . date('Ymd') . '-' . strtoupper(uniqid());
 
         // Simpan ke tabel orders
@@ -80,7 +81,7 @@ class OrderController extends Controller
                 'sub_total'  => $product->price * $item['quantity']
             ]);
         }
-
+        // dd($order);
         // Setelah itu, generate request ke DOKU
         return $this->createDokuTransaction($order);
     }

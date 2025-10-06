@@ -115,14 +115,14 @@
                         </table>
                         <form action="{{ route('checkout.store') }}" method="POST">
                             @csrf
-                            @foreach ($cart as $item)
-                                <input type="hidden" name="cart_items[{{ $loop->index }}][cart_id]"
+                            @foreach ($cart as $index => $item)
+                                <input type="hidden" name="cart_items[{{ $index }}][cart_id]"
                                     value="{{ $item->id }}">
-                                <input type="hidden" name="cart_items[{{ $loop->index }}][product_id]"
+                                <input type="hidden" name="cart_items[{{ $index }}][product_id]"
                                     value="{{ $item->product_id }}">
-                                <input type="hidden" name="cart_items[{{ $loop->index }}][user_id]"
+                                <input type="hidden" name="cart_items[{{ $index }}][user_id]"
                                     value="{{ $item->user_id }}">
-                                <input type="hidden" name="cart_items[{{ $loop->index }}][quantity]"
+                                <input type="hidden" name="cart_items[{{ $index }}][quantity]"
                                     value="{{ $item->quantity }}">
                             @endforeach
 
@@ -167,35 +167,118 @@
                     const plus = qtyBox.querySelector(".qty-plus");
                     const input = qtyBox.querySelector(".qty-text");
                     const cartId = qtyBox.dataset.cartId;
-                    const price = parseInt(qtyBox.dataset.price);
+                    const price = parseInt(qtyBox.dataset.price) || 0;
+                    let inProgress = false;
+
+                    function setControlsDisabled(disabled) {
+                        if (minus) minus.disabled = disabled;
+                        if (plus) plus.disabled = disabled;
+                        if (input) input.disabled = disabled;
+                    }
+
+                    function formatCurrency(amount) {
+                        return 'Rp.' + new Intl.NumberFormat('id-ID').format(amount);
+                    }
 
                     function updateQuantity(newQty) {
+                        if (inProgress) return; // prevent duplicate requests
+                        newQty = parseInt(newQty) || 0;
                         if (newQty < 1) return;
+
+                        const previous = parseInt(input.value) || 1;
                         input.value = newQty;
+                        inProgress = true;
+                        setControlsDisabled(true);
 
                         fetch("{{ route('cart.updateQuantity') }}", {
                                 method: "POST",
                                 headers: {
                                     "Content-Type": "application/json",
-                                    "X-CSRF-TOKEN": "{{ csrf_token() }}"
+                                    "Accept": "application/json",
+                                    "X-CSRF-TOKEN": "{{ csrf_token() }}",
+                                    "X-Requested-With": "XMLHttpRequest"
                                 },
                                 body: JSON.stringify({
                                     cart_id: cartId,
                                     quantity: newQty
                                 })
                             })
-                            .then(res => res.json())
+                            .then(res => {
+                                if (!res.ok) throw new Error('Network response was not ok');
+                                return res.json();
+                            })
                             .then(data => {
                                 if (data.success) {
-                                    qtyBox.closest("tr").querySelector(".subtotal").innerText = data
-                                        .subtotal;
+                                    // Server may return a formatted subtotal; fallback to calculation
+                                    const subtotalEl = qtyBox.closest("tr").querySelector(".subtotal");
+                                    const subtotalText = data.subtotal ?? formatCurrency(price * newQty);
+                                    if (subtotalEl) subtotalEl.innerText = subtotalText;
                                     recalcSummary();
+
+                                    // Show toast but DON'T reload the page
+                                    Swal.fire({
+                                        toast: true,
+                                        position: 'top-end',
+                                        icon: 'success',
+                                        title: 'Quantity diperbaharui',
+                                        // text: 'Jumlah produk berhasil diperbarui.',
+                                        timer: 500,
+                                        showConfirmButton: false
+                                    }).then(() => {
+                                        window.location.reload();
+                                    });
+                                } else {
+                                    // revert input on failure
+                                    input.value = previous;
+                                    Swal.fire({
+                                        toast: true,
+                                        position: 'top-end',
+                                        icon: 'error',
+                                        title: 'Gagal',
+                                        text: data.message || 'Gagal memperbarui quantity.',
+                                        timer: 2000,
+                                        showConfirmButton: false
+                                    });
                                 }
+                            })
+                            .catch(err => {
+                                console.error(err);
+                                input.value = previous;
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'error',
+                                    title: 'Error',
+                                    text: 'Gagal menghubungi server. Coba lagi.',
+                                    timer: 2000,
+                                    showConfirmButton: false
+                                });
+                            })
+                            .finally(() => {
+                                inProgress = false;
+                                setControlsDisabled(false);
                             });
                     }
 
-                    minus.onclick = () => updateQuantity(parseInt(input.value));
-                    plus.onclick = () => updateQuantity(parseInt(input.value));
+                    // decrement
+                    if (minus) minus.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        const cur = parseInt(input.value);
+                        updateQuantity(cur);
+                    });
+
+                    // increment
+                    if (plus) plus.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        const cur = parseInt(input.value);
+                        updateQuantity(cur);
+                    });
+
+                    // manual input change
+                    if (input) input.addEventListener('change', (e) => {
+                        const val = parseInt(e.target.value);
+                        updateQuantity(val);
+                    });
                 });
             });
 
